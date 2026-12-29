@@ -1,0 +1,1380 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Factory Defense</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root { --game-font: monospace; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden; background: #111;
+      font-family: var(--game-font); user-select: none; -webkit-user-select: none;
+    }
+    canvas { display: block; touch-action: none; image-rendering: pixelated; }
+
+    #hud {
+      position: fixed; top: 8px; left: 8px; color: #fff; font-size: 12px;
+      background: rgba(0,0,0,0.65); padding: 8px 10px; border-radius: 6px;
+      z-index: 10; line-height: 1.4;
+    }
+
+    #bottom-bar {
+      position: fixed; bottom: 8px; left: 8px; right: 156px;
+      display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+      z-index: 20; pointer-events: none;
+    }
+    #bottom-bar button {
+      pointer-events: auto;
+      background: rgba(0,0,0,0.78); color: #fff; border: 1px solid #555;
+      border-radius: 6px; padding: 8px 11px; font-size: 12px; cursor: pointer;
+      white-space: nowrap; font-family: var(--game-font);
+      display: inline-flex; align-items: center; justify-content: center;
+      min-height: 36px; position: relative;
+    }
+    #bottom-bar button.active { background: #166534; border-color: #4ade80; }
+    #bottom-bar button#demolish-btn.active { background: #7f1d1d; border-color: #f87171; }
+    #bottom-bar button#recipe-btn.active { background: #1e3a8a; border-color: #93c5fd; }
+    #bottom-bar button#build-menu-btn.active { background: #166534; border-color: #4ade80; }
+
+    button.has-sprite {
+      padding: 0 !important;
+      border: none !important;
+      background: transparent !important;
+      width: 44px; height: 44px; min-height: 44px;
+      overflow: visible;
+    }
+    button.has-sprite img.btn-sprite-img {
+      width: 100%; height: 100%; object-fit: contain;
+      image-rendering: pixelated; pointer-events: none; display: block;
+    }
+    button.has-sprite.active { filter: drop-shadow(0 0 6px #4ade80); }
+    button.has-sprite#demolish-btn.active { filter: drop-shadow(0 0 6px #f87171); }
+    button.has-sprite#recipe-btn.active { filter: drop-shadow(0 0 6px #93c5fd); }
+    button.has-sprite .btn-badge {
+      position: absolute; right: -2px; bottom: -2px;
+      background: rgba(0,0,0,0.85); color: #fff; border: 1px solid #555;
+      border-radius: 4px; font-size: 10px; line-height: 1; padding: 2px 4px;
+      pointer-events: none;
+    }
+
+    #build-popup {
+      position: fixed; bottom: 60px; left: 8px;
+      display: none; flex-wrap: wrap; gap: 6px;
+      background: rgba(0,0,0,0.86); border: 1px solid #444;
+      border-radius: 8px; padding: 8px; z-index: 25;
+      max-width: 230px; max-height: 36vh; overflow-y: auto;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    }
+    .build-icon-btn {
+      width: 42px; height: 42px; padding: 3px;
+      background: rgba(255,255,255,0.06); border: 1px solid #555;
+      border-radius: 6px; cursor: pointer; display: flex;
+      align-items: center; justify-content: center;
+    }
+    .build-icon-btn:hover { border-color: #9ca3af; background: rgba(255,255,255,0.12); }
+    .build-icon-btn.active {
+      border-color: #4ade80; background: #166534;
+      box-shadow: 0 0 0 1px #4ade80;
+    }
+    .build-icon-btn canvas { width: 32px; height: 32px; image-rendering: pixelated; display: block; }
+
+    #build-details {
+      position: fixed; bottom: 60px; left: 246px;
+      width: 235px; background: rgba(0,0,0,0.88);
+      border: 1px solid #444; border-radius: 8px; padding: 10px;
+      color: #fff; font-size: 12px; z-index: 25;
+      display: none; line-height: 1.35;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.5);
+    }
+    .bd-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+    #bd-icon {
+      width: 48px; height: 48px; image-rendering: pixelated;
+      background: rgba(255,255,255,0.06); border-radius: 6px;
+      border: 1px solid #444; flex-shrink: 0;
+    }
+    .bd-title-wrap { flex: 1; min-width: 0; }
+    .bd-name { font-weight: bold; font-size: 13px; color: #fde047; word-break: break-word; }
+    .bd-sub { font-size: 10px; color: #9ca3af; margin-top: 2px; }
+    #bd-close {
+      background: #374151; color: #fff; border: 1px solid #555;
+      border-radius: 5px; width: 24px; height: 24px; cursor: pointer;
+      font-size: 12px; line-height: 1; flex-shrink: 0;
+      font-family: var(--game-font);
+    }
+    #bd-close:hover { background: #7f1d1d; border-color: #f87171; }
+    .bd-section-title {
+      font-size: 11px; color: #93c5fd; margin: 6px 0 4px;
+      border-top: 1px solid rgba(255,255,255,0.12); padding-top: 6px;
+    }
+    .bd-cost { display: flex; flex-direction: column; gap: 3px; }
+    .cost-item { display: flex; align-items: center; gap: 6px; font-size: 11px; }
+    .cost-dot {
+      width: 10px; height: 10px; border-radius: 2px;
+      border: 1px solid rgba(0,0,0,0.6); flex-shrink: 0;
+    }
+    .cost-name { flex: 1; color: #e5e7eb; }
+    .cost-amount { color: #fde047; font-weight: bold; }
+    .bd-hint {
+      margin-top: 8px; font-size: 10px; color: #86efac;
+      border-top: 1px solid rgba(255,255,255,0.12); padding-top: 6px;
+    }
+
+    @media (max-width: 520px) {
+      #build-details { left: 8px; bottom: 290px; width: 210px; }
+    }
+
+    #core-panel {
+      position: fixed; top: 8px; right: 8px; background: rgba(0,0,0,0.7);
+      color: #fff; padding: 8px 10px; border-radius: 6px; font-size: 11px;
+      max-width: 220px; z-index: 10;
+    }
+    #core-panel button {
+      margin-top: 6px; width: 100%; background: #1d4ed8; color: #fff;
+      border: none; padding: 5px; border-radius: 4px; cursor: pointer;
+      font-family: var(--game-font);
+    }
+    #core-panel button:disabled { background: #374151; color: #9ca3af; cursor: not-allowed; }
+    #core-panel button.has-sprite { background: transparent !important; width: 100%; height: 44px; }
+
+    #status {
+      position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.85); color: #fff; padding: 12px 18px;
+      border-radius: 8px; font-size: 13px; display: none; z-index: 30;
+      font-family: var(--game-font);
+    }
+    #tile-info {
+      position: fixed; pointer-events: none; display: none;
+      background: rgba(0,0,0,0.85); color: #fff; font-size: 11px;
+      padding: 5px 8px; border-radius: 5px; border: 1px solid #444;
+      z-index: 35; max-width: 280px; line-height: 1.35; white-space: pre-line;
+    }
+
+    #dpad {
+      position: fixed; right: 12px; bottom: 90px; width: 138px; height: 138px;
+      display: grid; grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(3, 44px); gap: 3px; z-index: 15; opacity: 0.88;
+    }
+    #dpad button {
+      background: rgba(0,0,0,0.65); color: #fff; border: 1px solid #555;
+      border-radius: 8px; font-size: 18px; cursor: pointer;
+      touch-action: none; user-select: none; -webkit-user-select: none;
+      font-family: var(--game-font);
+    }
+    #dpad button:active { background: #166534; border-color: #4ade80; }
+    #dpad button.has-sprite {
+      border: none !important; background: transparent !important;
+      width: 44px; height: 44px;
+    }
+    #dpad button.has-sprite:active { filter: drop-shadow(0 0 6px #4ade80); }
+    #dpad .empty { visibility: hidden; pointer-events: none; }
+
+    #zoom-controls {
+      position: fixed; right: 12px; bottom: 240px;
+      display: flex; flex-direction: column; gap: 4px;
+      z-index: 16; opacity: 0.88;
+    }
+    #zoom-controls button {
+      width: 40px; height: 40px;
+      background: rgba(0,0,0,0.65); color: #fff;
+      border: 1px solid #555; border-radius: 8px;
+      font-size: 18px; cursor: pointer; font-family: var(--game-font);
+      touch-action: none;
+    }
+    #zoom-controls button:active { background: #166534; border-color: #4ade80; }
+    #zoom-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud">
+    <div>HP: <span id="hp-val">100</span></div>
+    <div>Врагов рядом: <span id="enemy-val">0</span></div>
+    <div id="pos-val">X:0 Y:0</div>
+  </div>
+  <div id="core-panel">
+    <b>Моё ядро:</b>
+    <div id="core-inv">—</div>
+    <button id="send-btn">Отправить всё на орбиту</button>
+  </div>
+
+  <div id="build-details">
+    <div class="bd-header">
+      <canvas id="bd-icon" width="48" height="48"></canvas>
+      <div class="bd-title-wrap">
+        <div id="bd-name" class="bd-name"></div>
+        <div id="bd-sub" class="bd-sub"></div>
+      </div>
+      <button id="bd-close" title="Снять выбор">✕</button>
+    </div>
+    <div class="bd-section-title">Требуется для постройки:</div>
+    <div id="bd-cost" class="bd-cost"></div>
+    <div class="bd-hint">Кликните по карте, чтобы построить</div>
+  </div>
+
+  <div id="build-popup"></div>
+
+  <div id="bottom-bar">
+    <button id="build-menu-btn">🏗️ Постройки</button>
+    <button id="dir-btn">Направление: ⬆ N</button>
+    <button id="recipe-btn">🔀 Рецепт/Переключить</button>
+    <button id="demolish-btn">🔨 Разобрать</button>
+  </div>
+
+  <div id="zoom-controls">
+    <button id="zoom-in" title="Приблизить">＋</button>
+    <button id="zoom-out" title="Отдалить">－</button>
+  </div>
+
+  <div id="dpad">
+    <button class="empty"></button><button data-dir="up">▲</button><button class="empty"></button>
+    <button data-dir="left">◀</button><button class="empty"></button><button data-dir="right">▶</button>
+    <button class="empty"></button><button data-dir="down">▼</button><button class="empty"></button>
+  </div>
+  <div id="tile-info"></div>
+  <div id="status"></div>
+
+  <script>
+    const UI_CONFIG = {
+      srcDir: 'src',
+      spritesSubdir: 'sprites',
+      uiSubdir: 'ui',
+      fontsSubdir: 'fonts',
+      customFont: {
+        enabled: true,
+        family: 'FactoryDefenseFont',
+        fileName: 'game-font.woff2',
+        weight: 'normal',
+        style: 'normal'
+      },
+      buttonSprites: {
+        build: 'btn_build',
+        demolish: 'btn_demolish',
+        recipe: 'btn_recipe',
+        direction: 'btn_direction',
+        send: 'btn_send',
+        up: 'dpad_up',
+        down: 'dpad_down',
+        left: 'dpad_left',
+        right: 'dpad_right'
+      }
+    };
+
+    const TILE = 16;
+    const PLAYER_SPEED = 95;
+    const SPRITE_VERSION = 6;
+    const DIR_VEC = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+    const DIR_NAMES = ['Север (⬆)', 'Восток (➡)', 'Юг (⬇)', 'Запад (⬅)'];
+    const DIR_SHORT = ['⬆ N', '➡ E', '⬇ S', '⬅ W'];
+    const ZOOM_MIN = 1;
+    const ZOOM_MAX = 2.5;
+
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const statusEl = document.getElementById('status');
+    const tileInfoEl = document.getElementById('tile-info');
+
+    const STATE = {
+      player: null,
+      camera: { x: 0, y: 0 },
+      world: { players: [], buildings: [], ores: [], enemies: [], bases: [], rocks: [], itemDefs: {}, buildingDefs: {} },
+      rockSet: new Set(),
+      sprites: new Map(),
+      missingSprites: new Set(),
+      itemVisuals: new Map(),
+      keys: new Set(),
+      touchMove: null,
+      dpad: { up: false, down: false, left: false, right: false },
+      selectedBuild: null,
+      demolishMode: false,
+      recipeMode: false,
+      direction: 1,
+      connected: false,
+      myCoreId: null,
+      coreInventory: {},
+      hover: { active: false, clientX: 0, clientY: 0 },
+      uiBuilt: false,
+      zoom: 1,
+      wireFromId: null,
+    };
+
+    const SPRITE_NAMES = [
+      'core', 'power_pole', 'power_pole_improved', 'switch', 'energy_monitor',
+      'battery_small', 'battery_large', 'solar_panel', 'generator_spiranid', 'reactor',
+      'smelter', 'former', 'ammo_factory', 'solan_slicer', 'khladizin_compressor',
+      'atmospheric_collector', 'compensator', 'rod_former', 'rizanid_analyzer',
+      'optical_lens_plant', 'kvantocirid_extractor', 'constructor',
+      'mechanical_miner', 'electric_miner', 'rock_extractor',
+      'conveyor_basic', 'conveyor_improved', 'conveyor_underground', 'conveyor_splitter', 'conveyor_merger',
+      'pipe_basic', 'pipe_improved', 'pipe_underground', 'pump',
+      'autogun_base', 'autogun_turret', 'machinegun_turret_base', 'machinegun_turret_turret',
+      'laser_base', 'laser_turret', 'bombard_base', 'bombard_turret', 'railgun_base', 'railgun_turret',
+      'rock_inner', 'rock_side', 'rock_corner', 'crawler', 'spitter', 'brute', 'conveyor_turn'
+    ];
+
+    const COLORS = {
+      core: '#fbbf24', power_pole: '#a16207', power_pole_improved: '#ca8a04', switch: '#f59e0b',
+      energy_monitor: '#22d3ee', battery_small: '#facc15', battery_large: '#eab308',
+      solar_panel: '#fde047', generator_spiranid: '#22c55e', reactor: '#d946ef',
+      smelter: '#f97316', former: '#a855f7', ammo_factory: '#ef4444', solan_slicer: '#facc15',
+      khladizin_compressor: '#0ea5e9', atmospheric_collector: '#8b5cf6', compensator: '#7c3aed',
+      rod_former: '#d946ef', rizanid_analyzer: '#dc2626', optical_lens_plant: '#38bdf8',
+      kvantocirid_extractor: '#6d28d9', constructor: '#22c55e',
+      mechanical_miner: '#60a5fa', electric_miner: '#3b82f6', rock_extractor: '#1d4ed8',
+      conveyor_basic: '#a3a3a3', conveyor_improved: '#71717a', conveyor_underground: '#52525b',
+      conveyor_splitter: '#737373', conveyor_merger: '#737373',
+      pipe_basic: '#78716c', pipe_improved: '#57534e', pipe_underground: '#44403c', pump: '#0ea5e9',
+      autogun: '#f97316', machinegun_turret: '#ef4444', laser: '#a855f7', bombard: '#dc2626', railgun: '#6366f1',
+      crawler: '#dc2626', spitter: '#f59e0b', brute: '#7c3aed',
+    };
+
+    async function loadCustomFont() {
+      const cfg = UI_CONFIG.customFont;
+      if (!cfg.enabled || !cfg.fileName) return;
+      const candidates = [
+        `${UI_CONFIG.srcDir}/${UI_CONFIG.fontsSubdir}/${cfg.fileName}`,
+        `/${UI_CONFIG.srcDir}/${UI_CONFIG.fontsSubdir}/${cfg.fileName}`,
+        `${UI_CONFIG.fontsSubdir}/${cfg.fileName}`,
+        `/${UI_CONFIG.fontsSubdir}/${cfg.fileName}`,
+        cfg.fileName
+      ];
+      for (const url of candidates) {
+        try {
+          const font = new FontFace(cfg.family, `url("${url}")`, {
+            weight: cfg.weight,
+            style: cfg.style
+          });
+          await font.load();
+          document.fonts.add(font);
+          document.documentElement.style.setProperty('--game-font', `"${cfg.family}", monospace`);
+          document.body.style.fontFamily = `"${cfg.family}", monospace`;
+          return;
+        } catch {}
+      }
+    }
+
+    async function tryLoadImage(urls, timeoutMs = 1000) {
+      for (const url of urls) {
+        try {
+          const img = new Image();
+          img.src = url;
+          await new Promise((resolve, reject) => {
+            img.onload = resolve;
+            img.onerror = reject;
+            setTimeout(reject, timeoutMs);
+          });
+          return img;
+        } catch {}
+      }
+      return null;
+    }
+
+    function buildingSpriteUrls(name) {
+      const q = `?v=${SPRITE_VERSION}`;
+      const s = UI_CONFIG.srcDir;
+      const sub = UI_CONFIG.spritesSubdir;
+      return [
+        `${s}/${sub}/${name}.png${q}`,
+        `/${s}/${sub}/${name}.png${q}`,
+        `/sprites/${name}.png${q}`,
+        `sprites/${name}.png${q}`,
+        `${sub}/${name}.png${q}`
+      ];
+    }
+
+    function uiSpriteUrls(name) {
+      const q = `?v=${SPRITE_VERSION}`;
+      const s = UI_CONFIG.srcDir;
+      const sub = UI_CONFIG.uiSubdir;
+      return [
+        `${s}/${sub}/${name}.png${q}`,
+        `/${s}/${sub}/${name}.png${q}`,
+        `${sub}/${name}.png${q}`,
+        `/${sub}/${name}.png${q}`,
+        `${s}/${name}.png${q}`,
+        `/${name}.png${q}`
+      ];
+    }
+
+    function createSprite(name) {
+      STATE.missingSprites.add(name);
+      const c = document.createElement('canvas');
+      c.width = 16; c.height = 16;
+      const g = c.getContext('2d');
+      const base = name.replace(/_(base|turret)$/, '');
+      g.fillStyle = COLORS[name] ?? COLORS[base] ?? '#666';
+      g.fillRect(0, 0, 16, 16);
+      g.strokeStyle = '#000'; g.strokeRect(0.5, 0.5, 15, 15);
+      g.fillStyle = 'rgba(255,255,255,0.2)'; g.fillRect(3, 3, 10, 10);
+      return c;
+    }
+
+    async function loadSprites() {
+      await Promise.all(SPRITE_NAMES.map(async (name) => {
+        const img = await tryLoadImage(buildingSpriteUrls(name), 1000);
+        STATE.sprites.set(name, img ?? createSprite(name));
+      }));
+    }
+
+    async function preloadExtraSprites(names) {
+      const list = [...new Set(names)].filter(n => n && !STATE.sprites.has(n));
+      await Promise.all(list.map(async (name) => {
+        const img = await tryLoadImage(buildingSpriteUrls(name), 1000);
+        STATE.sprites.set(name, img ?? createSprite(name));
+      }));
+    }
+
+    async function applyButtonSprite(btn, spriteKey, fallbackLabel, badgeText = null) {
+      if (!btn || !spriteKey) return;
+      const img = await tryLoadImage(uiSpriteUrls(spriteKey), 800);
+      if (!img) return;
+      btn.classList.add('has-sprite');
+      btn.innerHTML = '';
+      const imgEl = document.createElement('img');
+      imgEl.className = 'btn-sprite-img';
+      imgEl.src = img.src;
+      imgEl.alt = fallbackLabel;
+      btn.appendChild(imgEl);
+      btn.title = fallbackLabel;
+      btn.setAttribute('aria-label', fallbackLabel);
+      if (badgeText) {
+        const badge = document.createElement('span');
+        badge.className = 'btn-badge';
+        badge.textContent = badgeText;
+        btn.appendChild(badge);
+      }
+    }
+
+    function showStatus(msg, ms = 4000) {
+      statusEl.textContent = msg; statusEl.style.display = 'block';
+      clearTimeout(showStatus._t);
+      showStatus._t = setTimeout(() => statusEl.style.display = 'none', ms);
+    }
+
+    function setZoom(z) {
+      STATE.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z));
+      updateZoomUI();
+    }
+    function updateZoomUI() {
+      const zi = document.getElementById('zoom-in');
+      const zo = document.getElementById('zoom-out');
+      if (zi) zi.disabled = STATE.zoom >= ZOOM_MAX - 1e-3;
+      if (zo) zo.disabled = STATE.zoom <= ZOOM_MIN + 1e-3;
+    }
+
+    async function join() {
+      const tgInit = window.Telegram?.WebApp?.initData ?? '';
+      const isDebug = new URLSearchParams(location.search).get('debug') === '1';
+      try {
+        const res = await fetch('/api/join' + (isDebug ? '?debug=1' : ''), {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ initData: tgInit, debug: isDebug }),
+        });
+        if (!res.ok) { const err = await res.json().catch(() => ({})); throw new Error('join failed: ' + res.status + ' ' + (err.error ?? '')); }
+        const data = await res.json();
+        STATE.player = data.player; STATE.connected = true;
+        STATE.world.itemDefs = data.itemDefs ?? {};
+        STATE.world.buildingDefs = data.buildingDefs ?? {};
+        STATE.camera.x = STATE.player.x - canvas.width / 2;
+        STATE.camera.y = STATE.player.y - canvas.height / 2;
+        buildBottomUI();
+        const extra = [];
+        for (const d of Object.values(STATE.world.buildingDefs)) {
+          if (d.sprite) extra.push(d.sprite);
+          if (d.spriteBase) extra.push(d.spriteBase);
+          if (d.spriteTurret) extra.push(d.spriteTurret);
+        }
+        extra.push('conveyor_turn', 'rock_inner', 'rock_side', 'rock_corner');
+        await preloadExtraSprites(extra);
+        rebuildBuildMenuIcons();
+      } catch (e) {
+        console.error(e);
+        showStatus('Ошибка входа: ' + e.message + '. Для теста в браузере откройте ?debug=1', 8000);
+      }
+    }
+
+    function tileHasRock(tx, ty) { return STATE.rockSet.has(`${tx}:${ty}`); }
+
+    function collidesAt(px, py) {
+      const r = 5;
+      const minTx = Math.floor((px - r) / TILE), maxTx = Math.floor((px + r) / TILE);
+      const minTy = Math.floor((py - r) / TILE), maxTy = Math.floor((py + r) / TILE);
+      for (let ty = minTy; ty <= maxTy; ty++)
+        for (let tx = minTx; tx <= maxTx; tx++)
+          if (tileHasRock(tx, ty)) return true;
+      for (const b of STATE.world.buildings) {
+        if (b.category === 'conveyor' || b.category === 'pipe') continue;
+        const [w, h] = b.size ?? [1, 1];
+        const bx = b.tile_x * TILE, by = b.tile_y * TILE;
+        if (px + r > bx && px - r < bx + w * TILE && py + r > by && py - r < by + h * TILE) return true;
+      }
+      return false;
+    }
+
+    function updateLocalPlayer(dt) {
+      if (!STATE.player || !STATE.connected) return;
+      let dx = 0, dy = 0;
+      if (STATE.keys.has('w') || STATE.keys.has('ц') || STATE.keys.has('arrowup') || STATE.dpad.up) dy -= 1;
+      if (STATE.keys.has('s') || STATE.keys.has('ы') || STATE.keys.has('arrowdown') || STATE.dpad.down) dy += 1;
+      if (STATE.keys.has('a') || STATE.keys.has('ф') || STATE.keys.has('arrowleft') || STATE.dpad.left) dx -= 1;
+      if (STATE.keys.has('d') || STATE.keys.has('в') || STATE.keys.has('arrowright') || STATE.dpad.right) dx += 1;
+      if (STATE.touchMove) { dx += STATE.touchMove.x; dy += STATE.touchMove.y; }
+      const len = Math.hypot(dx, dy);
+      if (len < 0.01) return;
+      dx /= len; dy /= len;
+      const step = PLAYER_SPEED * dt;
+      const nx = STATE.player.x + dx * step, ny = STATE.player.y + dy * step;
+      if (!collidesAt(nx, STATE.player.y)) STATE.player.x = nx;
+      if (!collidesAt(STATE.player.x, ny)) STATE.player.y = ny;
+    }
+
+    let moveInFlight = false;
+    let lastSent = { x: 0, y: 0 };
+    function syncPosition() {
+      if (!STATE.player || !STATE.connected || moveInFlight) return;
+      if (Math.hypot(STATE.player.x - lastSent.x, STATE.player.y - lastSent.y) < 0.5) return;
+      moveInFlight = true;
+      const payload = { playerId: STATE.player.id, x: STATE.player.x, y: STATE.player.y };
+      fetch('/api/move', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) })
+        .then(r => r.json())
+        .then(data => {
+          if (data.blocked || data.error) { if (data.x !== undefined) { STATE.player.x = data.x; STATE.player.y = data.y; } }
+          else if (data.x !== undefined) {
+            const diff = Math.hypot(data.x - STATE.player.x, data.y - STATE.player.y);
+            if (diff > 60) { STATE.player.x = data.x; STATE.player.y = data.y; }
+          }
+          lastSent.x = STATE.player.x; lastSent.y = STATE.player.y;
+        })
+        .catch(() => {})
+        .finally(() => { moveInFlight = false; });
+    }
+
+    function computeItemWorldPos(b, item, inputSide) {
+      const cx = b.tile_x * TILE + 8, cy = b.tile_y * TILE + 8;
+      const d = b.direction ?? 1;
+      const p = Math.max(0, Math.min(1, item.progress ?? 0));
+      const outV = DIR_VEC[d];
+      const backSide = (d + 2) % 4;
+      if (inputSide < 0 || inputSide === backSide) {
+        const offset = (p * TILE) - 8;
+        return { x: cx + outV[0] * offset, y: cy + outV[1] * offset };
+      }
+      const inV = DIR_VEC[inputSide];
+      if (p <= 0.5) { const t = p / 0.5; const k = (1 - t) * 8; return { x: cx + inV[0] * k, y: cy + inV[1] * k }; }
+      const t = (p - 0.5) / 0.5; const k = t * 8;
+      return { x: cx + outV[0] * k, y: cy + outV[1] * k };
+    }
+
+    function updateConveyorsAndItems() {
+      const buildings = STATE.world.buildings;
+      const convByTile = new Map();
+      for (const b of buildings) if (b.category === 'conveyor') convByTile.set(`${b.tile_x}:${b.tile_y}`, b);
+      for (const b of buildings) {
+        if (b.category !== 'conveyor') continue;
+        const d = b.direction ?? 1;
+        const back = (d + 2) % 4;
+        let corner = -1;
+        for (let s = 0; s < 4; s++) {
+          const nb = convByTile.get(`${b.tile_x + DIR_VEC[s][0]}:${b.tile_y + DIR_VEC[s][1]}`);
+          if (!nb) continue;
+          const nd = nb.direction ?? 1;
+          if (nd === ((s + 2) % 4) && s !== back && s !== d) { corner = s; break; }
+        }
+        b._cornerInputSide = corner;
+      }
+      const seen = new Set();
+      for (const b of buildings) {
+        if (b.category !== 'conveyor') continue;
+        for (const it of (b.items ?? [])) {
+          if (!it.id) continue;
+          const target = computeItemWorldPos(b, it, b._cornerInputSide ?? -1);
+          let v = STATE.itemVisuals.get(it.id);
+          if (!v) { v = { x: target.x, y: target.y }; STATE.itemVisuals.set(it.id, v); }
+          v.tx = target.x; v.ty = target.y;
+          v.color = STATE.world.itemDefs?.[it.itemId]?.color ?? '#ccc';
+          seen.add(it.id);
+        }
+      }
+      for (const id of [...STATE.itemVisuals.keys()]) if (!seen.has(id)) STATE.itemVisuals.delete(id);
+    }
+
+    function updateRockTiles() {
+      const rocks = STATE.world.rocks ?? [];
+      const set = new Set(rocks.map(r => `${r.x}:${r.y}`));
+      STATE.rockSet = set;
+      for (const r of rocks) {
+        const n = set.has(`${r.x}:${r.y - 1}`), e = set.has(`${r.x + 1}:${r.y}`);
+        const s = set.has(`${r.x}:${r.y + 1}`), w = set.has(`${r.x - 1}:${r.y}`);
+        const missing = [];
+        if (!n) missing.push(0); if (!e) missing.push(1); if (!s) missing.push(2); if (!w) missing.push(3);
+        if (missing.length === 0) { r._kind = 'inner'; r._angle = 0; }
+        else if (missing.length === 1) { r._kind = 'side'; r._angle = ((missing[0] - 2 + 4) % 4) * (Math.PI / 2); }
+        else if (missing.length === 2 && Math.abs(missing[0] - missing[1]) !== 2) {
+          r._kind = 'corner';
+          if (n && w) r._angle = 0; else if (n && e) r._angle = Math.PI / 2;
+          else if (s && e) r._angle = Math.PI; else r._angle = 3 * Math.PI / 2;
+        } else if (missing.length === 2) { r._kind = 'inner'; r._angle = 0; }
+        else {
+          r._kind = 'corner';
+          if (n && w) r._angle = 0; else if (n && e) r._angle = Math.PI / 2;
+          else if (s && e) r._angle = Math.PI; else if (s && w) r._angle = 3 * Math.PI / 2;
+          else if (n) r._angle = (set.has(`${r.x + 1}:${r.y - 1}`) && !set.has(`${r.x - 1}:${r.y - 1}`)) ? Math.PI / 2 : 0;
+          else if (e) r._angle = Math.PI / 2; else if (s) r._angle = Math.PI; else r._angle = 3 * Math.PI / 2;
+        }
+      }
+    }
+
+    let snapInFlight = false;
+    async function pollSnapshot() {
+      if (!STATE.player || snapInFlight) return;
+      snapInFlight = true;
+      try {
+        const res = await fetch(`/api/snapshot?px=${Math.round(STATE.player.x)}&py=${Math.round(STATE.player.y)}&pid=${STATE.player.id}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        for (const p of data.players) {
+          const prev = STATE.world.players.find(x => x.id === p.id);
+          if (p.id === STATE.player.id) { STATE.player.hp = p.hp; p._rx = p.x; p._ry = p.y; p._tx = p.x; p._ty = p.y; }
+          else { p._rx = prev ? (prev._rx ?? prev.x) : p.x; p._ry = prev ? (prev._ry ?? prev.y) : p.y; p._tx = p.x; p._ty = p.y; }
+        }
+        for (const e of data.enemies) {
+          const prev = STATE.world.enemies.find(x => x.id === e.id);
+          e._rx = prev ? (prev._rx ?? prev.x) : e.x; e._ry = prev ? (prev._ry ?? prev.y) : e.y;
+          e._tx = e.x; e._ty = e.y;
+        }
+        STATE.world.players = data.players; STATE.world.buildings = data.buildings;
+        STATE.world.ores = data.ores; STATE.world.enemies = data.enemies;
+        STATE.world.bases = data.bases; STATE.world.rocks = data.rocks ?? [];
+        STATE.myCoreId = data.myCoreId ?? null; STATE.coreInventory = data.coreInventory ?? {};
+        updateRockTiles(); updateConveyorsAndItems(); updateCorePanel(); updateBuildMenuUI();
+      } catch {} finally { snapInFlight = false; }
+    }
+
+    function drawBuildingIconToCanvas(canvasEl, size, defId, def) {
+      const g = canvasEl.getContext('2d');
+      g.imageSmoothingEnabled = false;
+      g.clearRect(0, 0, size, size);
+      const spriteName = def?.sprite ?? def?.spriteBase ?? defId;
+      const img = STATE.sprites.get(spriteName);
+      const [w, h] = def?.size ?? [1, 1];
+      const fw = w * 16, fh = h * 16;
+      if (img && img.width && img.height) {
+        const sw = Math.min(fw, img.width);
+        const sh = Math.min(fh, img.height);
+        g.drawImage(img, 0, 0, sw, sh, 0, 0, size, size);
+      } else {
+        g.fillStyle = '#666';
+        g.fillRect(0, 0, size, size);
+      }
+    }
+
+    function rebuildBuildMenuIcons() {
+      const popup = document.getElementById('build-popup');
+      const defs = STATE.world.buildingDefs ?? {};
+      if (!Object.keys(defs).length) return;
+      popup.innerHTML = '';
+      for (const [id, d] of Object.entries(defs)) {
+        const btn = document.createElement('button');
+        btn.className = 'build-icon-btn';
+        btn.dataset.buildId = id;
+        btn.title = d.name ?? id;
+        const c = document.createElement('canvas');
+        c.width = 32; c.height = 32;
+        drawBuildingIconToCanvas(c, 32, id, d);
+        btn.appendChild(c);
+        btn.onclick = () => {
+          STATE.demolishMode = false;
+          STATE.recipeMode = false;
+          STATE.wireFromId = null;
+          STATE.selectedBuild = (STATE.selectedBuild === id) ? id : id;
+          updateBuildMenuUI();
+          showBuildDetails(id);
+        };
+        popup.appendChild(btn);
+      }
+      updateBuildMenuUI();
+    }
+
+    function showBuildDetails(defId) {
+      const defs = STATE.world.buildingDefs ?? {};
+      const d = defs[defId];
+      const detailsEl = document.getElementById('build-details');
+      if (!d) { detailsEl.style.display = 'none'; return; }
+      document.getElementById('bd-name').textContent = d.name ?? defId;
+      const [w, h] = d.size ?? [1, 1];
+      document.getElementById('bd-sub').textContent =
+        `${w}×${h} тайл${w * h > 1 ? 'а' : ''}` + (d.category ? ` • ${d.category}` : '');
+
+      const iconCanvas = document.getElementById('bd-icon');
+      drawBuildingIconToCanvas(iconCanvas, 48, defId, d);
+
+      const costEl = document.getElementById('bd-cost');
+      costEl.innerHTML = '';
+      const costEntries = Object.entries(d.cost ?? {});
+      if (!costEntries.length) {
+        const empty = document.createElement('div');
+        empty.style.color = '#9ca3af';
+        empty.textContent = 'Без ресурсов';
+        costEl.appendChild(empty);
+      } else {
+        for (const [itemId, amount] of costEntries) {
+          const itemDef = STATE.world.itemDefs?.[itemId];
+          const row = document.createElement('div');
+          row.className = 'cost-item';
+          const dot = document.createElement('span');
+          dot.className = 'cost-dot';
+          dot.style.background = itemDef?.color ?? '#9ca3af';
+          const name = document.createElement('span');
+          name.className = 'cost-name';
+          name.textContent = itemDef?.name ?? itemId;
+          const amt = document.createElement('span');
+          amt.className = 'cost-amount';
+          amt.textContent = `×${amount}`;
+          row.append(dot, name, amt);
+          costEl.appendChild(row);
+        }
+      }
+      detailsEl.style.display = 'block';
+    }
+
+    function hideBuildDetails() {
+      document.getElementById('build-details').style.display = 'none';
+    }
+
+    function updateBuildMenuUI() {
+      const popup = document.getElementById('build-popup');
+      const buildBtn = document.getElementById('build-menu-btn');
+      const demolishBtn = document.getElementById('demolish-btn');
+      const recipeBtn = document.getElementById('recipe-btn');
+      const dirBtn = document.getElementById('dir-btn');
+
+      if (buildBtn) buildBtn.classList.toggle('active', popup.style.display === 'flex');
+      if (demolishBtn) demolishBtn.classList.toggle('active', STATE.demolishMode);
+      if (recipeBtn) recipeBtn.classList.toggle('active', STATE.recipeMode);
+
+      if (dirBtn) {
+        dirBtn.title = 'Направление: ' + DIR_NAMES[STATE.direction];
+        const badge = dirBtn.querySelector('.btn-badge');
+        if (badge) badge.textContent = DIR_SHORT[STATE.direction];
+        else if (!dirBtn.classList.contains('has-sprite')) {
+          dirBtn.textContent = 'Направление: ' + DIR_SHORT[STATE.direction];
+        }
+      }
+
+      document.querySelectorAll('.build-icon-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.buildId === STATE.selectedBuild && !STATE.demolishMode && !STATE.recipeMode);
+      });
+
+      if (!STATE.selectedBuild || STATE.demolishMode || STATE.recipeMode) {
+        hideBuildDetails();
+      }
+    }
+
+    function buildBottomUI() {
+      if (STATE.uiBuilt) return;
+      if (!Object.keys(STATE.world.buildingDefs ?? {}).length) return;
+      STATE.uiBuilt = true;
+
+      const buildMenuBtn = document.getElementById('build-menu-btn');
+      const dirBtn = document.getElementById('dir-btn');
+      const recipeBtn = document.getElementById('recipe-btn');
+      const demolishBtn = document.getElementById('demolish-btn');
+      const sendBtn = document.getElementById('send-btn');
+
+      applyButtonSprite(buildMenuBtn, UI_CONFIG.buttonSprites.build, 'Постройки');
+      applyButtonSprite(dirBtn, UI_CONFIG.buttonSprites.direction, 'Направление', DIR_SHORT[STATE.direction]);
+      applyButtonSprite(recipeBtn, UI_CONFIG.buttonSprites.recipe, 'Рецепт/Переключить');
+      applyButtonSprite(demolishBtn, UI_CONFIG.buttonSprites.demolish, 'Разобрать');
+      applyButtonSprite(sendBtn, UI_CONFIG.buttonSprites.send, 'Отправить всё на орбиту');
+
+      const dpadMap = { up: 'up', down: 'down', left: 'left', right: 'right' };
+      document.querySelectorAll('#dpad button[data-dir]').forEach(btn => {
+        const dir = btn.dataset.dir;
+        const key = dpadMap[dir];
+        if (key) applyButtonSprite(btn, UI_CONFIG.buttonSprites[key], dir);
+      });
+
+      buildMenuBtn.onclick = () => {
+        STATE.demolishMode = false;
+        STATE.recipeMode = false;
+        STATE.wireFromId = null;
+        const popup = document.getElementById('build-popup');
+        const isOpen = popup.style.display === 'flex';
+        popup.style.display = isOpen ? 'none' : 'flex';
+        if (isOpen) {
+          STATE.selectedBuild = null;
+          hideBuildDetails();
+        }
+        updateBuildMenuUI();
+      };
+
+      dirBtn.onclick = () => {
+        STATE.direction = (STATE.direction + 1) % 4;
+        updateBuildMenuUI();
+      };
+
+      recipeBtn.onclick = () => {
+        STATE.recipeMode = !STATE.recipeMode;
+        STATE.selectedBuild = null;
+        STATE.demolishMode = false;
+        STATE.wireFromId = null;
+        hideBuildDetails();
+        updateBuildMenuUI();
+      };
+
+      demolishBtn.onclick = () => {
+        STATE.demolishMode = !STATE.demolishMode;
+        STATE.selectedBuild = null;
+        STATE.recipeMode = false;
+        STATE.wireFromId = null;
+        hideBuildDetails();
+        updateBuildMenuUI();
+      };
+
+      document.getElementById('bd-close').onclick = () => {
+        STATE.selectedBuild = null;
+        hideBuildDetails();
+        updateBuildMenuUI();
+      };
+
+      rebuildBuildMenuIcons();
+    }
+
+    function updateCorePanel() {
+      const inv = STATE.coreInventory ?? {};
+      const defs = STATE.world.itemDefs ?? {};
+      const entries = Object.entries(inv).filter(([, v]) => v > 0);
+      const invEl = document.getElementById('core-inv');
+      const sendBtn = document.getElementById('send-btn');
+      if (!STATE.myCoreId) { invEl.textContent = 'ядро не построено'; sendBtn.disabled = true; return; }
+      sendBtn.disabled = false;
+      invEl.textContent = entries.length ? entries.map(([k, v]) => `${defs[k]?.name ?? k}: ${v}`).join(', ') : 'пусто';
+    }
+
+    function getTileInfo(tx, ty) {
+      for (const b of STATE.world.buildings) {
+        const [w, h] = b.size ?? [1, 1];
+        if (tx >= b.tile_x && tx < b.tile_x + w && ty >= b.tile_y && ty < b.tile_y + h) {
+          const lines = [b.name ?? b.def_id];
+          if (b.maxHp) lines.push(`HP: ${b.hp}/${b.maxHp}`);
+          if (b.recipeName) lines.push(`Рецепт: ${b.recipeName}`);
+          if (b.powerNeed > 0) lines.push(`Энергия: ${b.powerWorking ? 'есть' : 'нет'} (нужно ${b.powerNeed})`);
+          if (b.powerOutput > 0) lines.push(`Генерация: ${b.powerOutput}`);
+          if (b.category === 'conveyor') lines.push(`Направление: ${DIR_NAMES[b.direction ?? 1]}`);
+          if (b.fluid) lines.push(`Жидкость: ${b.fluid} (${Math.round(b.fluidAmount ?? 0)})`);
+          if (b.energy) lines.push(`Сеть: +${b.energy.production} / -${b.energy.demand} / запас ${Math.round(b.energy.stored)}/${b.energy.capacity}`);
+          if (b.workingAnimationOnly) lines.push(b.working ? 'Статус: работает' : 'Статус: простаивает');
+          if (b.isSwitch) lines.push(`Переключатель: ${b.switchOn ? 'ВКЛ' : 'ВЫКЛ'}`);
+          if (b.links?.length) lines.push(`Проводов: ${b.links.length}`);
+          return { title: b.name ?? b.def_id, body: lines.slice(1).join('\n') || 'Постройка' };
+        }
+      }
+      if (STATE.rockSet.has(`${tx}:${ty}`)) return { title: 'Скала', body: 'Непроходима, строительство запрещено' };
+      const ore = (STATE.world.ores ?? []).find(o => Math.floor(o.x / TILE) === tx && Math.floor(o.y / TILE) === ty);
+      if (ore) {
+        const name = STATE.world.itemDefs?.[ore.ore_id]?.name ?? ore.ore_id;
+        return { title: name, body: ore.isLiquid ? `Жидкость (${ore.amount})` : `Руда (${ore.amount})` };
+      }
+      return { title: 'Земля', body: `Тайл (${tx}, ${ty})` };
+    }
+
+    function updateHoverInfo() {
+      if (!STATE.hover.active || !STATE.player) { tileInfoEl.style.display = 'none'; return; }
+      const rect = canvas.getBoundingClientRect();
+      const wx = (STATE.hover.clientX - rect.left) / STATE.zoom + STATE.camera.x;
+      const wy = (STATE.hover.clientY - rect.top) / STATE.zoom + STATE.camera.y;
+      const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
+      const info = getTileInfo(tx, ty);
+      tileInfoEl.textContent = `${info.title}\n${info.body}\n(${tx}, ${ty})`;
+      tileInfoEl.style.display = 'block';
+      const pad = 12;
+      let x = STATE.hover.clientX + pad, y = STATE.hover.clientY + pad;
+      const tw = tileInfoEl.offsetWidth || 180, th = tileInfoEl.offsetHeight || 50;
+      if (x + tw > window.innerWidth - 4) x = STATE.hover.clientX - tw - pad;
+      if (y + th > window.innerHeight - 4) y = STATE.hover.clientY - th - pad;
+      tileInfoEl.style.left = Math.max(4, x) + 'px';
+      tileInfoEl.style.top = Math.max(4, y) + 'px';
+    }
+
+    canvas.addEventListener('mousemove', (e) => { STATE.hover.active = true; STATE.hover.clientX = e.clientX; STATE.hover.clientY = e.clientY; });
+    canvas.addEventListener('mouseleave', () => { STATE.hover.active = false; tileInfoEl.style.display = 'none'; });
+    canvas.addEventListener('touchstart', (e) => { if (e.touches.length) { STATE.hover.active = true; STATE.hover.clientX = e.touches[0].clientX; STATE.hover.clientY = e.touches[0].clientY; } }, { passive: true });
+
+    function findBuildingAt(tx, ty) {
+      for (const b of STATE.world.buildings) {
+        const [w, h] = b.size ?? [1, 1];
+        if (tx >= b.tile_x && tx < b.tile_x + w && ty >= b.tile_y && ty < b.tile_y + h) return b;
+      }
+      return null;
+    }
+
+    function isWireNodeBuilding(b) {
+      const def = STATE.world.buildingDefs?.[b.def_id];
+      if (!def) return false;
+      if (def.powerType === 'pole' || def.powerType === 'switch') return true;
+      if (def.powerType === 'generator' || def.powerType === 'battery' || def.powerType === 'monitor') return true;
+      return (def.powerNeed ?? 0) > 0;
+    }
+    function isPoleBuilding(b) {
+      const def = STATE.world.buildingDefs?.[b.def_id];
+      return !!def && (def.powerType === 'pole' || def.powerType === 'switch');
+    }
+
+    async function clickTile(tx, ty, clientX, clientY) {
+      if (!STATE.player) return;
+      if (STATE.recipeMode) {
+        const b = findBuildingAt(tx, ty);
+        if (!b) return;
+        try {
+          const res = await fetch('/api/recipe', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ playerId: STATE.player.id, buildingId: b.id }) });
+          const data = await res.json();
+          if (!res.ok) showStatus('Нельзя переключить: ' + (data.error ?? res.status), 2500);
+          else pollSnapshot();
+        } catch {}
+        return;
+      }
+      if (STATE.demolishMode) {
+        try {
+          const res = await fetch('/api/demolish', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ playerId: STATE.player.id, tileX: tx, tileY: ty }) });
+          const data = await res.json();
+          if (!res.ok) showStatus('Нельзя разобрать: ' + (data.error ?? res.status), 2500);
+          else { showStatus('Постройка разобрана', 1600); pollSnapshot(); }
+        } catch {}
+        return;
+      }
+      if (STATE.selectedBuild) {
+        try {
+          const res = await fetch('/api/build', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ playerId: STATE.player.id, defId: STATE.selectedBuild, tileX: tx, tileY: ty, direction: STATE.direction }) });
+          const data = await res.json();
+          if (!res.ok) {
+            const msg = data.error === 'rock' ? 'здесь скала' : (data.error ?? res.status);
+            showStatus('Нельзя построить: ' + msg, 2500);
+          } else pollSnapshot();
+        } catch {}
+        return;
+      }
+
+      // Режим подключения проводов
+      const b = findBuildingAt(tx, ty);
+      if (!b) {
+        if (STATE.wireFromId) {
+          STATE.wireFromId = null;
+          showStatus('Подключение отменено', 1500);
+        }
+        return;
+      }
+      if (STATE.wireFromId) {
+        if (b.id === STATE.wireFromId) {
+          STATE.wireFromId = null;
+          showStatus('Отменено', 1500);
+          return;
+        }
+        if (!isWireNodeBuilding(b)) {
+          showStatus('Этот объект не подключается к сети', 2000);
+          return;
+        }
+        try {
+          const res = await fetch('/api/connect', {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ playerId: STATE.player.id, fromId: STATE.wireFromId, toId: b.id }),
+          });
+          const data = await res.json();
+          if (!res.ok) showStatus('Нельзя подключить: ' + (data.error ?? res.status), 2500);
+          else { showStatus('Подключено', 1500); STATE.wireFromId = null; pollSnapshot(); }
+        } catch {}
+        return;
+      }
+      if (isPoleBuilding(b)) {
+        STATE.wireFromId = b.id;
+        showStatus('Выберите объект для подключения (клик по ЛЭП/постройке)', 2500);
+      }
+    }
+
+    canvas.addEventListener('click', (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const wx = (e.clientX - rect.left) / STATE.zoom + STATE.camera.x;
+      const wy = (e.clientY - rect.top) / STATE.zoom + STATE.camera.y;
+      clickTile(Math.floor(wx / TILE), Math.floor(wy / TILE), e.clientX, e.clientY);
+    });
+
+    document.getElementById('send-btn').onclick = async () => {
+      if (!STATE.myCoreId) return showStatus('Сначала постройте ядро', 2500);
+      const inv = STATE.coreInventory ?? {};
+      const toSend = {};
+      for (const [k, v] of Object.entries(inv)) if (v > 0) toSend[k] = v;
+      if (!Object.keys(toSend).length) return showStatus('Ядро пусто', 2000);
+      try {
+        const res = await fetch('/api/core-send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ coreId: STATE.myCoreId, playerId: STATE.player.id, items: toSend }) });
+        const data = await res.json();
+        if (res.ok) showStatus(`Отправлено на орбиту! Ценность: ${data.value}`, 3000);
+        else showStatus('Ошибка: ' + data.error, 2500);
+        pollSnapshot();
+      } catch {}
+    };
+
+    function drawConveyorTurnFallback(sx, sy, d, inputSide, frame) {
+      const cx = sx + 8, cy = sy + 8;
+      const inV = DIR_VEC[inputSide], outV = DIR_VEC[d];
+      ctx.save(); ctx.lineCap = 'butt'; ctx.lineWidth = 10; ctx.strokeStyle = '#3f3f46';
+      ctx.beginPath(); ctx.moveTo(cx + inV[0] * 8, cy + inV[1] * 8); ctx.lineTo(cx, cy); ctx.lineTo(cx + outV[0] * 8, cy + outV[1] * 8); ctx.stroke();
+      ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; const t = frame / 4;
+      ctx.beginPath(); ctx.moveTo(cx + inV[0] * (8 * (1 - t)), cy + inV[1] * (8 * (1 - t))); ctx.lineTo(cx, cy); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + outV[0] * (8 * t), cy + outV[1] * (8 * t)); ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawConveyor(b, now, cam) {
+      const sx = b.tile_x * TILE - cam.x, sy = b.tile_y * TILE - cam.y;
+      const d = b.direction ?? 1;
+      const corner = b._cornerInputSide ?? -1;
+      const frame = Math.floor(now / 250) % 4;
+      if (corner >= 0) {
+        const img = STATE.sprites.get('conveyor_turn');
+        const real = img && !STATE.missingSprites.has('conveyor_turn');
+        if (real) {
+          const noMirrorSide = (3 + d) % 4;
+          const mirror = corner !== noMirrorSide;
+          ctx.save(); ctx.translate(sx + 8, sy + 8); ctx.rotate(d * Math.PI / 2);
+          if (mirror) ctx.scale(-1, 1);
+          ctx.drawImage(img, frame * 16, 0, 16, 16, -8, -8, 16, 16);
+          ctx.restore();
+        } else drawConveyorTurnFallback(sx, sy, d, corner, frame);
+      } else {
+        const img = STATE.sprites.get(b.sprite ?? 'conveyor_basic');
+        if (img) {
+          const angle = (d - 1) * Math.PI / 2;
+          ctx.save(); ctx.translate(sx + 8, sy + 8); ctx.rotate(angle);
+          ctx.drawImage(img, frame * 16, 0, 16, 16, -8, -8, 16, 16);
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawRock(r, now, cam) {
+      const viewW = canvas.width / STATE.zoom;
+      const viewH = canvas.height / STATE.zoom;
+      const sx = r.x * TILE - cam.x, sy = r.y * TILE - cam.y;
+      if (sx < -TILE || sx > viewW || sy < -TILE || sy > viewH) return;
+      const spriteName = r._kind === 'side' ? 'rock_side' : r._kind === 'corner' ? 'rock_corner' : 'rock_inner';
+      const img = STATE.sprites.get(spriteName);
+      if (!img) return;
+      const frame = Math.floor(now / 400) % 4;
+      const angle = r._angle ?? 0;
+      if (angle !== 0) {
+        ctx.save(); ctx.translate(sx + 8, sy + 8); ctx.rotate(angle);
+        ctx.drawImage(img, frame * 16, 0, 16, 16, -8, -8, 16, 16);
+        ctx.restore();
+      } else ctx.drawImage(img, frame * 16, 0, 16, 16, sx, sy, 16, 16);
+    }
+
+    function drawBuilding(b, now, cam) {
+      if (b.category === 'conveyor') { drawConveyor(b, now, cam); return; }
+      const [w, h] = b.size ?? [1, 1];
+      const fw = 16 * w, fh = 16 * h;
+      const sx = b.tile_x * TILE - cam.x, sy = b.tile_y * TILE - cam.y;
+
+      if (b.turret) {
+        const baseImg = STATE.sprites.get(b.spriteBase ?? b.sprite ?? b.def_id);
+        if (baseImg) {
+          let frame = Math.floor(now / 300) % 4;
+          if (baseImg.width && baseImg.width > 0) {
+            const frames = Math.max(1, Math.floor(baseImg.width / fw));
+            frame = frame % frames;
+            ctx.drawImage(baseImg, frame * fw, 0, fw, fh, sx, sy, fw, fh);
+          } else ctx.drawImage(baseImg, sx, sy, fw, fh);
+        }
+        const turretImg = STATE.sprites.get(b.spriteTurret ?? b.def_id + '_turret');
+        if (turretImg) {
+          const cx = sx + fw / 2, cy = sy + fh / 2;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(b.angle ?? 0);
+          ctx.drawImage(turretImg, 0, 0, 16, 16, -8, -8, 16, 16);
+          ctx.restore();
+        }
+        if (b.hp < (b.maxHp ?? 1000)) {
+          ctx.fillStyle = '#ef4444'; ctx.fillRect(sx, sy - 3, 16 * w * (b.hp / (b.maxHp ?? 1000)), 2);
+        }
+        return;
+      }
+
+      const img = STATE.sprites.get(b.sprite ?? b.def_id);
+      if (!img) return;
+      let frame = 0;
+      if (b.animated) {
+        const f = Math.floor(now / 250) % 4;
+        frame = b.workingAnimationOnly ? (b.working ? f : 0) : f;
+      }
+      const directional = !!b.directional;
+      const angle = directional ? ((b.direction ?? 1) - 1) * Math.PI / 2 : 0;
+      if (angle !== 0) {
+        const cx = sx + fw / 2, cy = sy + fh / 2;
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(angle);
+        ctx.drawImage(img, frame * fw, 0, fw, fh, -fw / 2, -fh / 2, fw, fh);
+        ctx.restore();
+      } else {
+        ctx.drawImage(img, frame * fw, 0, fw, fh, sx, sy, fw, fh);
+      }
+      if (b.category === 'pipe' || b.category === 'pump') {
+        if (b.fluid) {
+          const color = STATE.world.itemDefs?.[b.fluid]?.color ?? '#38bdf8';
+          ctx.fillStyle = color;
+          ctx.globalAlpha = 0.55;
+          ctx.fillRect(sx + 4, sy + 4, 8, 8);
+          ctx.globalAlpha = 1;
+        }
+      }
+      if (b.hp < (b.maxHp ?? 1000)) {
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(sx, sy - 3, 16 * w * (b.hp / (b.maxHp ?? 1000)), 2);
+      }
+    }
+
+    function drawWires(cam) {
+      const byId = new Map(STATE.world.buildings.map(b => [b.id, b]));
+      const drawn = new Set();
+      for (const b of STATE.world.buildings) {
+        const links = b.links ?? [];
+        if (!links.length) continue;
+        const [w, h] = b.size ?? [1, 1];
+        const cx = (b.tile_x + w / 2) * TILE - cam.x;
+        const cy = (b.tile_y + h / 2) * TILE - cam.y;
+        for (const tid of links) {
+          if (b.id >= tid) continue;
+          const t = byId.get(tid);
+          if (!t) continue;
+          const key = `${b.id}:${tid}`;
+          if (drawn.has(key)) continue;
+          drawn.add(key);
+          const [tw, th] = t.size ?? [1, 1];
+          const tx = (t.tile_x + tw / 2) * TILE - cam.x;
+          const ty = (t.tile_y + th / 2) * TILE - cam.y;
+          ctx.strokeStyle = 'rgba(250,204,21,0.75)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(tx, ty);
+          ctx.stroke();
+        }
+      }
+      if (STATE.wireFromId) {
+        const b = byId.get(STATE.wireFromId);
+        if (b) {
+          const [w, h] = b.size ?? [1, 1];
+          const cx = (b.tile_x + w / 2) * TILE - cam.x;
+          const cy = (b.tile_y + h / 2) * TILE - cam.y;
+          const r = Math.max(w, h) * TILE / 2 + 5;
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2 / STATE.zoom;
+          ctx.setLineDash([4 / STATE.zoom, 3 / STATE.zoom]);
+          ctx.beginPath();
+          ctx.arc(cx, cy, r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+    }
+
+    function render(dt) {
+      const cam = STATE.camera;
+      const now = performance.now();
+      const zoom = STATE.zoom;
+      const viewW = canvas.width / zoom;
+      const viewH = canvas.height / zoom;
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#1b3a26';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      ctx.scale(zoom, zoom);
+
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+      ctx.lineWidth = 1 / zoom;
+      const startX = -((cam.x % TILE) + TILE) % TILE;
+      const startY = -((cam.y % TILE) + TILE) % TILE;
+      ctx.beginPath();
+      for (let x = startX; x < viewW; x += TILE) { ctx.moveTo(x + 0.5 / zoom, 0); ctx.lineTo(x + 0.5 / zoom, viewH); }
+      for (let y = startY; y < viewH; y += TILE) { ctx.moveTo(0, y + 0.5 / zoom); ctx.lineTo(viewW, y + 0.5 / zoom); }
+      ctx.stroke();
+
+      for (const o of STATE.world.ores) {
+        const sx = o.x - cam.x, sy = o.y - cam.y;
+        if (sx < -16 || sx > viewW + 16 || sy < -16 || sy > viewH + 16) continue;
+        const color = STATE.world.itemDefs?.[o.ore_id]?.color ?? '#666';
+        ctx.fillStyle = color;
+        if (o.isLiquid) {
+          ctx.globalAlpha = 0.75;
+          ctx.fillRect(sx, sy, 16, 16);
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+        } else {
+          ctx.fillRect(sx, sy, 16, 16);
+          ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        }
+        ctx.strokeRect(sx + 0.5, sy + 0.5, 15, 15);
+      }
+
+      for (const r of (STATE.world.rocks ?? [])) drawRock(r, now, cam);
+
+      for (const b of STATE.world.buildings) drawBuilding(b, now, cam);
+
+      drawWires(cam);
+
+      const kItem = 1 - Math.exp(-18 * dt);
+      for (const v of STATE.itemVisuals.values()) {
+        v.x += (v.tx - v.x) * kItem; v.y += (v.ty - v.y) * kItem;
+        const sx = v.x - cam.x, sy = v.y - cam.y;
+        if (sx < -8 || sx > viewW + 8 || sy < -8 || sy > viewH + 8) continue;
+        const sz = 5;
+        ctx.fillStyle = v.color ?? '#ccc';
+        ctx.fillRect(sx - sz / 2, sy - sz / 2, sz, sz);
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1;
+        ctx.strokeRect(sx - sz / 2 + 0.5, sy - sz / 2 + 0.5, sz - 1, sz - 1);
+      }
+
+      const k = 1 - Math.exp(-15 * dt);
+      for (const e of STATE.world.enemies) {
+        if (e._rx === undefined) { e._rx = e.x; e._ry = e.y; e._tx = e.x; e._ty = e.y; }
+        e._rx += (e._tx - e._rx) * k; e._ry += (e._ty - e._ry) * k;
+        const img = STATE.sprites.get(e.sprite ?? e.def_id);
+        if (img) ctx.drawImage(img, 0, 0, 16, 16, e._rx - cam.x - 8, e._ry - cam.y - 8, 16, 16);
+      }
+
+      for (const p of STATE.world.players) {
+        if (STATE.player && p.id === STATE.player.id) continue;
+        if (p._rx === undefined) { p._rx = p.x; p._ry = p.y; p._tx = p.x; p._ty = p.y; }
+        p._rx += (p._tx - p._rx) * k; p._ry += (p._ty - p._ry) * k;
+        const sx = p._rx - cam.x, sy = p._ry - cam.y;
+        ctx.fillStyle = '#60a5fa'; ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = '10px monospace'; ctx.textAlign = 'center'; ctx.fillText(p.name ?? '', sx, sy - 12);
+      }
+      if (STATE.player) {
+        const sx = STATE.player.x - cam.x, sy = STATE.player.y - cam.y;
+        ctx.fillStyle = '#4ade80'; ctx.beginPath(); ctx.arc(sx, sy, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.font = '10px monospace'; ctx.textAlign = 'center'; ctx.fillText(STATE.player.name ?? '', sx, sy - 12);
+      }
+
+      if (STATE.hover.active) {
+        const rect = canvas.getBoundingClientRect();
+        const wx = (STATE.hover.clientX - rect.left) / zoom + cam.x;
+        const wy = (STATE.hover.clientY - rect.top) / zoom + cam.y;
+        const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
+        ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+        ctx.lineWidth = 1 / zoom;
+        ctx.strokeRect(tx * TILE - cam.x + 0.5 / zoom, ty * TILE - cam.y + 0.5 / zoom, 15, 15);
+      }
+
+      ctx.restore();
+
+      document.getElementById('hp-val').textContent = STATE.player?.hp ?? '—';
+      document.getElementById('enemy-val').textContent = STATE.world.enemies.length;
+      document.getElementById('pos-val').textContent = STATE.player ? `X:${Math.round(STATE.player.x)} Y:${Math.round(STATE.player.y)}` : '';
+      updateHoverInfo();
+    }
+
+    let lastFrame = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - lastFrame) / 1000);
+      lastFrame = now;
+      updateLocalPlayer(dt);
+      if (STATE.player) {
+        const viewW = canvas.width / STATE.zoom;
+        const viewH = canvas.height / STATE.zoom;
+        STATE.camera.x = STATE.player.x - viewW / 2;
+        STATE.camera.y = STATE.player.y - viewH / 2;
+      }
+      render(dt);
+      requestAnimationFrame(loop);
+    }
+
+    function initDpad() {
+      document.querySelectorAll('#dpad button[data-dir]').forEach(btn => {
+        const dir = btn.dataset.dir;
+        const set = (v) => (e) => { e.preventDefault(); STATE.dpad[dir] = v; };
+        btn.addEventListener('pointerdown', set(true));
+        btn.addEventListener('pointerup', set(false));
+        btn.addEventListener('pointerleave', set(false));
+        btn.addEventListener('pointercancel', set(false));
+        btn.addEventListener('contextmenu', e => e.preventDefault());
+      });
+    }
+
+    async function init() {
+      if (window.Telegram?.WebApp) { window.Telegram.WebApp.ready(); window.Telegram.WebApp.expand(); }
+      await loadCustomFont();
+
+      function resize() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; ctx.imageSmoothingEnabled = false; }
+      resize(); window.addEventListener('resize', resize);
+
+      await loadSprites();
+      await join();
+      initDpad();
+      setInterval(syncPosition, 180);
+      setInterval(pollSnapshot, 300);
+      pollSnapshot();
+
+      window.addEventListener('keydown', e => {
+        const k = e.key.toLowerCase();
+        STATE.keys.add(k);
+        if (k === '+' || k === '=' || k === 'add') { e.preventDefault(); setZoom(STATE.zoom * 1.1); }
+        if (k === '-' || k === '_' || k === 'subtract') { e.preventDefault(); setZoom(STATE.zoom * 0.9); }
+      });
+      window.addEventListener('keyup', e => STATE.keys.delete(e.key.toLowerCase()));
+
+      // Zoom controls
+      document.getElementById('zoom-in').onclick = () => setZoom(STATE.zoom * 1.15);
+      document.getElementById('zoom-out').onclick = () => setZoom(STATE.zoom / 1.15);
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.1 : 0.9;
+        setZoom(STATE.zoom * factor);
+      }, { passive: false });
+      updateZoomUI();
+
+      let touchOrigin = null;
+      let pinchStartDist = 0, pinchStartZoom = 1;
+      function touchDist(e) {
+        const a = e.touches[0], b = e.touches[1];
+        return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+      }
+      canvas.addEventListener('touchstart', e => {
+        if (e.touches.length === 2) {
+          pinchStartDist = touchDist(e);
+          pinchStartZoom = STATE.zoom;
+          touchOrigin = null; STATE.touchMove = null;
+        } else if (e.touches.length === 1) {
+          const t = e.touches[0];
+          touchOrigin = { x: t.clientX, y: t.clientY };
+        }
+        if (e.touches.length) {
+          STATE.hover.active = true;
+          STATE.hover.clientX = e.touches[0].clientX;
+          STATE.hover.clientY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+      canvas.addEventListener('touchmove', e => {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          const d = touchDist(e);
+          setZoom(pinchStartZoom * (d / pinchStartDist));
+          e.preventDefault();
+          return;
+        }
+        if (!touchOrigin || e.touches.length !== 1) return;
+        const t = e.touches[0];
+        const dx = t.clientX - touchOrigin.x, dy = t.clientY - touchOrigin.y;
+        const len = Math.hypot(dx, dy);
+        if (len > 16) STATE.touchMove = { x: dx / len, y: dy / len };
+      }, { passive: false });
+      canvas.addEventListener('touchend', e => {
+        if (e.touches.length < 2) pinchStartDist = 0;
+        if (e.touches.length === 0) { touchOrigin = null; STATE.touchMove = null; }
+      }, { passive: true });
+
+      requestAnimationFrame(loop);
+    }
+    init();
+  </script>
+</body>
+</html>
